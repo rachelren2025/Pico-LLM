@@ -278,7 +278,16 @@ def monosemantic_analysis_for_token(token_id, model, enc, device="cpu", top_n=5)
 ################################################################################
 
 def nucleus_sampling(logits, p=0.95):
-    return torch.argmax(logits).item()
+        probs = torch.softmax(logits, dim=-1)
+        sorted_probs, sorted_indices = torch.sort(probs, -1, True)
+        cumulative_probs = torch.cumsum(sorted_probs, dim=-1)
+        cutoff_index = torch.searchsorted(cumulative_probs, p)
+        mask = torch.arange(len(sorted_probs)) <= cutoff_index
+        nucleus_probs = sorted_probs[mask] #truncates the tail.
+        nucleus_probs = nucleus_probs / nucleus_probs.sum()
+        sample_idx = torch.multinomial(nucleus_probs, num_samples=1)
+        token_id = sorted_indices[mask][sample_idx]
+    return token_id.item()
 
 
 def generate_text(model, enc, init_text, max_new_tokens=20, device="cpu",
