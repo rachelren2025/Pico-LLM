@@ -256,7 +256,7 @@ class RMSNorm(nn.Module):
     def __init__(self, dim, eps=1e-5):
         super().__init__()
         self.eps = eps
-        self.weight = nn.Parameter(torch.ones(dim)) #create a learnable parameter vector v of size dim, initialized all to 1s, nn.Parameter
+        self.weight = nn.Parameter(torch.ones(dim))
 
     def _norm(self, x):
         return x*torch.rsqrt(x.pow(2).mean(-1, keepdim=True) + self.eps)
@@ -313,7 +313,7 @@ class TransformerModel(nn.Module):
 class FeedForward(nn.Module):
     def __init__(self, d_model, d_ff=None):
         super().__init__()
-        if d_ff is None: #The feed forward neural network expands to 4x in transformers which is pretty standard, and then shrinks back(i don't know why we do that so we'll keep it as a #TODO)
+        if d_ff is None:
             d_ff = 4*d_model
 
         self.w1 = nn.Linear(d_model, d_ff, bias=False)
@@ -329,11 +329,11 @@ class MultiHeadAttention(nn.Module):
         self.d_model = d_model
         self.n_heads = n_heads
         self.head_dim = d_model // n_heads
-        self.wq = nn.Linear(d_model, d_model,  bias=False) #query (Example:- I am the word 'cat' and I need to know about actions)
-        self.wk = nn.Linear(d_model, d_model, bias=False) #key  (Example: I am the word 'sat' and I am an action)
-        self.wv = nn.Linear(d_model, d_model, bias=False) #Value projection (Here's the actual information about 'sat')
+        self.wq = nn.Linear(d_model, d_model,  bias=False)
+        self.wk = nn.Linear(d_model, d_model, bias=False)
+        self.wv = nn.Linear(d_model, d_model, bias=False)
 
-        self.wo = nn.Linear(d_model, d_model, bias=False) #Output projection
+        self.wo = nn.Linear(d_model, d_model, bias=False)
 
     def forward(self, x):
         """
@@ -349,7 +349,7 @@ class MultiHeadAttention(nn.Module):
            q = q.view(seq_len, batch_size, self.n_heads, self.head_dim)
            k = k.view(seq_len, batch_size, self.n_heads, self.head_dim)
            v = v.view(seq_len, batch_size, self.n_heads, self.head_dim)
-           q = q.permute(1, 2, 0, 3) #This is just rearranging dimensions, before it was seq_len, batch, n_heads, head_dim and after that it translates to batch, n_heads, seq_len, head_dim
+           q = q.permute(1, 2, 0, 3)
            k = k.permute(1, 2, 0, 3)
            v = v.permute(1, 2, 0, 3)
            scores = torch.matmul(q, k.transpose(-2, -1)) / math.sqrt(self.head_dim)
@@ -424,8 +424,8 @@ def generate_text(model, enc, init_text, max_new_tokens=20, device="cpu",
 
         for step_i in range(max_new_tokens):
             seq_tensor = torch.tensor(context_tokens, dtype=torch.long, device=device).unsqueeze(1)
-            logits_seq = model(seq_tensor)              # (seq_len,1,vocab_size)
-            next_logits = logits_seq[-1, 0, :]         # shape (vocab_size,)
+            logits_seq = model(seq_tensor)
+            next_logits = logits_seq[-1, 0, :]
 
             if top_p is None:
                 # greedy
