@@ -255,13 +255,136 @@ class LSTMSeqModel(nn.Module):
 class RMSNorm(nn.Module):
     def __init__(self, dim, eps=1e-5):
         super().__init__()
-        pass
+        self.eps = eps
+        self.weight = nn.Parameter(torch.ones(dim))
+
+    def _norm(self, x):
+        return x*torch.rsqrt(x.pow(2).mean(-1, keepdim=True) + self.eps)
+
+    def forward(self, x):
+        output = self._norm(x.float()).type_as(x)
+        return output*(self.weight)
 
 class TransformerModel(nn.Module):
-    def __init__(self, vocab_size=50257, d_model=1024, n_heads=2, n_blocks=4):
+    def __init__(self, vocab_size=50257, d_model=1024, n_heads=2, n_blocks=4, max_seq_len=2048):
         super().__init__()
+        self.vocab_size = vocab_size
+        self.d_model = d_model
+        self.n_heads = n_heads
+        self.n_blocks = n_blocks
+        self.max_seq_len = max_seq_len
 
-        pass
+        self.tok_embeddings = nn.Embedding(vocab_size, d_model)
+        self.pos_embeddings = nn.Embedding(max_seq_len, d_model)
+
+        self.blocks = nn.ModuleList([TransformerBlock(d_model, n_heads) for _ in range(n_blocks)])
+
+        self.norm = RMSNorm(d_model)
+        self.output = nn.Linear(d_model, vocab_size, bias=False)
+
+    def forward(self, tokens_seq):
+        """
+        Args:
+            tokens_seq: (seq_len, batch) - input token indices
+
+        Returns:
+            logits: (seq_len, batch, vocab_size) - unnormalized predictions
+
+        """
+
+        seq_len, batch_size = tokens.seq_shape
+        h = self.tok_embeddings(tokens_seq)
+
+        positions = torch.arange(seq_len, device=tokens_seq.device).unsqueeze(1)
+        pos_emb = self.pos_embeddings(positions)
+        h = h + pos_emb
+
+        for block in self.blocks:
+            h = block(h)
+
+        h = self.norm(h)
+
+        logits = self.output(h)
+
+        return logits
+
+
+
+class FeedForward(nn.Module):
+    def __init__(self, d_model, d_ff=None):
+        super().__init__()
+        if d_ff is None:
+            d_ff = 4*d_model
+
+        self.w1 = nn.Linear(d_model, d_ff, bias=False)
+        self.w2 = nn.Linear(d_ff, d_model, bias=False)
+
+        def forward(self, x):
+            return self.w2(F.silu(self.w1(x)))
+
+class MultiHeadAttention(nn.Module):
+    def __init__(self, d_model, n_heads):
+        super().__init__()
+        assert d_model%n_heads==0, "d_model must be divisible by n_heads"
+        self.d_model = d_model
+        self.n_heads = n_heads
+        self.head_dim = d_model // n_heads
+        self.wq = nn.Linear(d_model, d_model,  bias=False)
+        self.wk = nn.Linear(d_model, d_model, bias=False)
+        self.wv = nn.Linear(d_model, d_model, bias=False)
+
+        self.wo = nn.Linear(d_model, d_model, bias=False)
+
+    def forward(self, x):
+        """
+           Args:
+               x: (seq_len, batch, d_model)
+           Returns:
+               output: (seq_len, batch, d_model)
+           """
+           seq_len, batch_size, _ = x.shape
+           q = self.wq(x)
+           k = self.wk(x)
+           v = self.wv(x)
+           q = q.view(seq_len, batch_size, self.n_heads, self.head_dim)
+           k = k.view(seq_len, batch_size, self.n_heads, self.head_dim)
+           v = v.view(seq_len, batch_size, self.n_heads, self.head_dim)
+           q = q.permute(1, 2, 0, 3)
+           k = k.permute(1, 2, 0, 3)
+           v = v.permute(1, 2, 0, 3)
+           scores = torch.matmul(q, k.transpose(-2, -1)) / math.sqrt(self.head_dim)
+           causal_mask = torch.triu(torch.full((seq_len, seq_len), float('-inf'), device = x.device), diagonal=1)
+
+           scores = scores + causal_mask
+           attn_weights = F.softmax(scores, dim=-1)
+           output = torch.matmul(attn_weights, v)
+
+           output = output.permute(2, 0, 1, 3).contiguous()
+           output = output.view(seq_len, batch_size, self.d_model)
+
+           return self.wo(output)
+
+
+class TransformerBlock(nn.Module):
+    def __init__(self, d_model, n_heads):
+        super().__init__()
+        self.attention = MultiHeadAttention(d_model, n_heads)
+        self.feed_forward = FeedForward(d_model)
+        self.norm1 = RMSNorm(d_model)
+        self.norm2 = RMSNorm(d_model)
+
+    def forward(self, x):
+        h = x + self.attention(self.norm1(x))
+        out = h + self.feed_forward(self.norm2(h))
+        return out
+
+
+
+
+
+
+
+
 
 
 ################################################################################
@@ -310,8 +433,8 @@ def generate_text(model, enc, init_text, max_new_tokens=20, device="cpu",
 
         for step_i in range(max_new_tokens):
             seq_tensor = torch.tensor(context_tokens, dtype=torch.long, device=device).unsqueeze(1)
-            logits_seq = model(seq_tensor)              # (seq_len,1,vocab_size)
-            next_logits = logits_seq[-1, 0, :]         # shape (vocab_size,)
+            logits_seq = model(seq_tensor)
+            next_logits = logits_seq[-1, 0, :]
 
             if top_p is None:
                 # greedy
@@ -567,6 +690,7 @@ def main():
       # "kgram_mlp_seq": kgram_model,
         "lstm_seq": lstm_model,
       # "kvcache_transformer": kv_transformer,
+      "transformer": transformer,
     }
 
 
