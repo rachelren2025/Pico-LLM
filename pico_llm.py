@@ -292,7 +292,7 @@ class TransformerModel(nn.Module):
 
         """
 
-        seq_len, batch_size = tokens.seq_shape
+        seq_len, batch_size = tokens_seq.shape
         h = self.tok_embeddings(tokens_seq)
 
         positions = torch.arange(seq_len, device=tokens_seq.device).unsqueeze(1)
@@ -319,8 +319,8 @@ class FeedForward(nn.Module):
         self.w1 = nn.Linear(d_model, d_ff, bias=False)
         self.w2 = nn.Linear(d_ff, d_model, bias=False)
 
-        def forward(self, x):
-            return self.w2(F.silu(self.w1(x)))
+    def forward(self, x):
+        return self.w2(F.silu(self.w1(x)))
 
 class MultiHeadAttention(nn.Module):
     def __init__(self, d_model, n_heads):
@@ -337,32 +337,32 @@ class MultiHeadAttention(nn.Module):
 
     def forward(self, x):
         """
-           Args:
-               x: (seq_len, batch, d_model)
-           Returns:
-               output: (seq_len, batch, d_model)
-           """
-           seq_len, batch_size, _ = x.shape
-           q = self.wq(x)
-           k = self.wk(x)
-           v = self.wv(x)
-           q = q.view(seq_len, batch_size, self.n_heads, self.head_dim)
-           k = k.view(seq_len, batch_size, self.n_heads, self.head_dim)
-           v = v.view(seq_len, batch_size, self.n_heads, self.head_dim)
-           q = q.permute(1, 2, 0, 3)
-           k = k.permute(1, 2, 0, 3)
-           v = v.permute(1, 2, 0, 3)
-           scores = torch.matmul(q, k.transpose(-2, -1)) / math.sqrt(self.head_dim)
-           causal_mask = torch.triu(torch.full((seq_len, seq_len), float('-inf'), device = x.device), diagonal=1)
+        Args:
+            x: (seq_len, batch, d_model)
+        Returns:
+            output: (seq_len, batch, d_model)
+        """
+        seq_len, batch_size, _ = x.shape
+        q = self.wq(x)
+        k = self.wk(x)
+        v = self.wv(x)
+        q = q.view(seq_len, batch_size, self.n_heads, self.head_dim)
+        k = k.view(seq_len, batch_size, self.n_heads, self.head_dim)
+        v = v.view(seq_len, batch_size, self.n_heads, self.head_dim)
+        q = q.permute(1, 2, 0, 3)
+        k = k.permute(1, 2, 0, 3)
+        v = v.permute(1, 2, 0, 3)
+        scores = torch.matmul(q, k.transpose(-2, -1)) / math.sqrt(self.head_dim)
+        causal_mask = torch.triu(torch.full((seq_len, seq_len), float('-inf'), device = x.device), diagonal=1)
 
-           scores = scores + causal_mask
-           attn_weights = F.softmax(scores, dim=-1)
-           output = torch.matmul(attn_weights, v)
+        scores = scores + causal_mask
+        attn_weights = F.softmax(scores, dim=-1)
+        output = torch.matmul(attn_weights, v)
 
-           output = output.permute(2, 0, 1, 3).contiguous()
-           output = output.view(seq_len, batch_size, self.d_model)
+        output = output.permute(2, 0, 1, 3).contiguous()
+        output = output.view(seq_len, batch_size, self.d_model)
 
-           return self.wo(output)
+        return self.wo(output)
 
 
 class TransformerBlock(nn.Module):
@@ -401,15 +401,15 @@ def monosemantic_analysis_for_token(token_id, model, enc, device="cpu", top_n=5)
 ################################################################################
 
 def nucleus_sampling(logits, p=0.95):
-        probs = torch.softmax(logits, dim=-1)
-        sorted_probs, sorted_indices = torch.sort(probs, -1, True)
-        cumulative_probs = torch.cumsum(sorted_probs, dim=-1)
-        cutoff_index = torch.searchsorted(cumulative_probs, p)
-        mask = torch.arange(len(sorted_probs)) <= cutoff_index
-        nucleus_probs = sorted_probs[mask] #truncates the tail.
-        nucleus_probs = nucleus_probs / nucleus_probs.sum()
-        sample_idx = torch.multinomial(nucleus_probs, num_samples=1)
-        token_id = sorted_indices[mask][sample_idx]
+    probs = torch.softmax(logits, dim=-1)
+    sorted_probs, sorted_indices = torch.sort(probs, -1, True)
+    cumulative_probs = torch.cumsum(sorted_probs, dim=-1)
+    cutoff_index = torch.searchsorted(cumulative_probs, p)
+    mask = torch.arange(len(sorted_probs)) <= cutoff_index
+    nucleus_probs = sorted_probs[mask] #truncates the tail.
+    nucleus_probs = nucleus_probs / nucleus_probs.sum()
+    sample_idx = torch.multinomial(nucleus_probs, num_samples=1)
+    token_id = sorted_indices[mask][sample_idx]
     return token_id.item()
 
 
